@@ -293,7 +293,8 @@ function Review({ session, countries, index }: { session: Session; countries: Co
   if (error) return <p role="alert" className="mt-6 text-sm">Could not load suggestions: {error}</p>;
   if (!rows) return <p className="mt-6 text-muted">Loading suggestions…</p>;
   // Deep-dive research is sent in batches, one per country; the note starts with "Deep dive: <Country>".
-  const groupOf = (r: Suggestion) => r.note?.match(/^Deep dive: ([^.(]+)/)?.[1].trim() ?? "From visitors";
+  const groupOf = (r: Suggestion) =>
+    r.note?.match(/^Deep dive: ([^.(]+)/)?.[1].trim() ?? (/^Monthly check/i.test(r.note ?? "") ? "Monthly check" : "From visitors");
   const inTab = rows.filter((r) => r.status === tab);
   const groups = [...new Set(inTab.map(groupOf))].sort();
   const activeGroup = groups.includes(group) ? group : "";
@@ -344,7 +345,7 @@ function Review({ session, countries, index }: { session: Session; countries: Co
               ))}
             </select>
           </label>
-          {tab === "pending" && activeGroup && activeGroup !== "From visitors" ? (
+          {tab === "pending" && activeGroup && !["From visitors", "Monthly check"].includes(activeGroup) ? (
             <button type="button" onClick={approveAll} disabled={!!bulk && bulk.done < bulk.total} className={`${btn} bg-accent text-surface disabled:opacity-60`}>
               Approve all {shown.length} in {activeGroup}
             </button>
