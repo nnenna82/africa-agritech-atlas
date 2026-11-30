@@ -40,6 +40,20 @@ const PAGE: Record<RecordType, string> = {
 
 const btn = "min-h-11 rounded-md px-4 text-sm font-medium";
 
+/** The automatic source check writes "[Source check <date>: VERDICT: reason]" at the end of the note. */
+type Check = { verdict: "SUPPORTED" | "PARTLY" | "NOT SUPPORTED" | "UNREACHABLE"; reason: string; date: string };
+function sourceCheck(note: string | null): Check | null {
+  const m = note?.match(/\[Source check ([^:]+): (SUPPORTED|PARTLY|NOT SUPPORTED|UNREACHABLE): ([^\]]*)\]/);
+  return m ? { date: m[1], verdict: m[2] as Check["verdict"], reason: m[3] } : null;
+}
+const noteText = (note: string | null) => (note ?? "").replace(/\s*\[Source check [^\]]*\]/, "").trim();
+const CHECK_STYLE: Record<Check["verdict"], { label: string; cls: string }> = {
+  SUPPORTED: { label: "✓ Source confirms it", cls: "bg-accent-soft border-accent" },
+  PARTLY: { label: "◐ Source partly confirms it", cls: "bg-gold-soft border-gold" },
+  "NOT SUPPORTED": { label: "✗ Source does not confirm it", cls: "bg-sunk border-fg" },
+  UNREACHABLE: { label: "? Source could not be opened", cls: "bg-sunk border-line" },
+};
+
 export default function AdminPanel({ countries, index }: { countries: CountryLite[]; index: RecordIndex }) {
   const db = supabase();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -300,12 +314,15 @@ function Review({ session, countries, index }: { session: Session; countries: Co
   const activeGroup = groups.includes(group) ? group : "";
   const shown = inTab.filter((r) => !activeGroup || groupOf(r) === activeGroup);
 
+  // "Approve all" only takes suggestions whose source the automatic check confirmed; the rest stay for a closer look.
+  const confirmed = shown.filter((r) => sourceCheck(r.note)?.verdict === "SUPPORTED");
+
   async function approveAll() {
-    if (!window.confirm(`Approve and publish all ${shown.length} suggestions in "${activeGroup}"? Spot-check a few sources first.`)) return;
-    setBulk({ done: 0, total: shown.length, failed: 0 });
+    if (!window.confirm(`Approve and publish the ${confirmed.length} suggestions in "${activeGroup}" whose source was confirmed? The other ${shown.length - confirmed.length} stay here for you to look at one by one.`)) return;
+    setBulk({ done: 0, total: confirmed.length, failed: 0 });
     let failed = 0;
     // Country summaries last, so the country becomes a deep dive once its records are in.
-    const ordered = [...shown].sort((a, b) => Number(a.record_type === "countries") - Number(b.record_type === "countries"));
+    const ordered = [...confirmed].sort((a, b) => Number(a.record_type === "countries") - Number(b.record_type === "countries"));
     for (let i = 0; i < ordered.length; i++) {
       const { error: err } = await db.rpc("review_suggestion", { sid: ordered[i].id, decision: "approved", edited: null });
       if (err) failed++;
@@ -345,9 +362,9 @@ function Review({ session, countries, index }: { session: Session; countries: Co
               ))}
             </select>
           </label>
-          {tab === "pending" && activeGroup && !["From visitors", "Monthly check"].includes(activeGroup) ? (
+          {tab === "pending" && activeGroup && !["From visitors", "Monthly check"].includes(activeGroup) && confirmed.length ? (
             <button type="button" onClick={approveAll} disabled={!!bulk && bulk.done < bulk.total} className={`${btn} bg-accent text-surface disabled:opacity-60`}>
-              Approve all {shown.length} in {activeGroup}
+              Approve the {confirmed.length} confirmed in {activeGroup}
             </button>
           ) : null}
         </div>
@@ -432,9 +449,17 @@ function Item({
         </a>{" "}
         <span className="text-muted">Check it before approving.</span>
       </p>
-      {s.note ? (
+      {(() => {
+        const c = sourceCheck(s.note);
+        return c ? (
+          <p className={`mt-2 rounded border-l-4 p-2 text-sm ${CHECK_STYLE[c.verdict].cls}`}>
+            <b>{CHECK_STYLE[c.verdict].label}</b> (automatic check, {c.date}): {c.reason}
+          </p>
+        ) : null;
+      })()}
+      {noteText(s.note) ? (
         <p className="mt-1 text-sm">
-          <b>Note:</b> {s.note}
+          <b>Note:</b> {noteText(s.note)}
         </p>
       ) : null}
 
